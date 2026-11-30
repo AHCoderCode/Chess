@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "Chess — Play beautifully",
+  "short_name": "Chess",
+  "description": "Play real human-versus-human chess online or on one shared device.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101714",
+  "theme_color": "#101714",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/chess-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
