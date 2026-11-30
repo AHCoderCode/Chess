@@ -443,13 +443,6 @@ function App() {
     setOnlineStatus('Offline');
   }
 
-  function broadcastHostState(nextGame = gameRef.current, nextResult = resultRef.current) {
-    connectionRef.current?.send({
-      type: 'state', pgn: nextGame.pgn(), result: nextResult,
-      white: namesRef.current.white, black: namesRef.current.black,
-    });
-  }
-
   function attachHostConnection(connection: DataConnection) {
     if (remoteJoinedRef.current || connectionRef.current) {
       connection.on('open', () => connection.send({ type: 'room-full' }));
@@ -490,7 +483,7 @@ function App() {
         const promotionValue = typeof message.promotion === 'string' ? message.promotion : undefined;
         const promotion = promotionValue && ['q', 'r', 'b', 'n'].includes(promotionValue) ? promotionValue : undefined;
         const legal = Boolean(from && to && (!promotionValue || promotion) && legalMovesFrom(current, from).some((move) => move.to === to && (move.promotion ? move.promotion === promotion : !promotion)));
-        if (!legal) {
+        if (!from || !to || !legal) {
           connection.send({ type: 'move-rejected', reason: 'The move was rejected as illegal.' });
           return;
         }
@@ -957,7 +950,7 @@ function App() {
                     {(['q', 'r', 'b', 'n'] as const).map((piece) => <button key={piece} className="promotion-piece" onClick={() => choosePromotion(piece)}><span>{BOARD_PIECES[pendingPromotion.color][piece]}</span><small>{PIECE_NAMES[piece]}</small></button>)}
                   </div></div></div>
                 )}
-                {result && !isReviewing && <div className="result-overlay"><div className="result-card"><span className="result-crown">♛</span><span className="card-kicker">MATCH COMPLETE</span><h2>{resultLabel(result)}</h2><p>{result.reason}</p><div className="result-buttons"><button className="primary-button" onClick={openReview}>Review game</button><button className="quiet-button" onClick={exportPgn}>Export PGN</button></div><button className="text-button" onClick={backToLobby}>Return to lobby</button></div></div>}
+                {result && !isReviewing && <div className="result-overlay"><div className="result-card"><span className="result-crown">♛</span><span className="card-kicker">MATCH COMPLETE</span><h2>{resultLabel(result)}</h2><p>{result.reason}</p><div className="result-buttons"><button className="primary-button" onClick={openReview}>Review game</button><button className="quiet-button" onClick={exportPgn}>Export PGN</button>{mode === 'local' && <button className="quiet-button" onClick={rematchLocal}>Rematch</button>}</div><button className="text-button" onClick={backToLobby}>Return to lobby</button></div></div>}
               </div>
               <div className="board-coordinate-bottom">{files.map((file) => <span key={file}>{file}</span>)}</div>
               {passCueLabel && <div className="pass-cue">{passCueLabel}<small>YOUR TURN</small></div>}
