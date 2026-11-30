@@ -21,7 +21,7 @@ describe('chess rules engine integration', () => {
     const game = new Chess('rnbqkbnr/1pp1pppp/p7/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3');
     const move = game.move({ from: 'e5', to: 'd6' });
     expect(move.flags).toContain('e');
-    expect(game.get('d5')).toBeNull();
+    expect(game.get('d5')).toBeUndefined();
     expect(game.get('d6')?.type).toBe('p');
   });
 
