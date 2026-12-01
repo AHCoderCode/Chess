@@ -222,6 +222,8 @@ export default function App() {
 
   async function openOnlineGame(row: OnlineGame) {
     channelRef.current?.unsubscribe();
+    if (handoffTimer.current !== null) { window.clearTimeout(handoffTimer.current); handoffTimer.current = null; }
+    setHandoffPlayer(''); setHandoffVisible(false); setFlipped(false);
     setMode('online');
     setScreen('game');
     setInviteLink(window.location.origin + '/?room=' + row.room_code);
@@ -243,6 +245,7 @@ export default function App() {
   async function closeOnline() {
     channelRef.current?.unsubscribe();
     channelRef.current = null;
+    if (handoffTimer.current !== null) { window.clearTimeout(handoffTimer.current); handoffTimer.current = null; }
     if (quickWaiting) { try { await chessApi({ action: 'matchmaking.cancel' }); } catch { /* Queue may already be removed. */ } }
     setQuickWaiting(false);
     setHandoffPlayer(''); setHandoffVisible(false);
