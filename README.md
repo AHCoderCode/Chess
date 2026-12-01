@@ -1,6 +1,15 @@
-# Chess
+# Chess — The Human Game
 
-A human-versus-human chess application. Play pass-and-play on one device or create a private peer-to-peer room and invite one friend.
+A polished human-versus-human chess application. Play pass-and-play on one device, create a private online room, or use Quick Match to find another signed-in player.
+
+## Features
+
+- Full chess rules and legal move generation powered by `chess.js`, including castling, en passant, promotion, check/checkmate, stalemate, draw rules and PGN.
+- Smooth board-piece movement animations for local and remotely synchronized moves.
+- Same-device two-player mode with player names, configurable clocks, increments, turn switching, draw claims, resignation and PGN export.
+- Online Chess profiles, email/password sign-in, private room codes, invite links, Quick Match, realtime board updates and server-authoritative move validation.
+- Server-side online clock enforcement, move persistence, duplicate/stale version protection, draw offers and resignation.
+- Responsive desktop/mobile layout, board themes, PWA shell and offline-capable local play.
 
 ## Run locally
 
@@ -9,30 +18,25 @@ npm install
 npm run dev
 ```
 
-Build and test:
+Run verification:
 
 ```bash
 npm test
 npm run build
 ```
 
-## Current functionality
+## Backend
 
-- Standard chess rules and legal moves are handled by `chess.js`.
-- Pass-and-play supports player names, untimed games and clock presets with increments, turn enforcement, automatic board rotation, an optional pass-device cue, promotion selection, captures, check/checkmate, draw claims, resignation, local autosave/recovery, move review and PGN export.
-- Online private rooms use PeerJS/WebRTC data channels. The host browser validates incoming moves using the same rules library; the room supports one invited opponent and untimed casual play.
-- The PWA manifest, SVG app icon, browser install prompt (where supported), and network-first service worker provide an installable app shell and offline shell fallback. Online matches still require connectivity.
+The online backend is implemented by the Supabase Edge Function at `supabase/functions/chess-api/index.ts`. It verifies Supabase Auth sessions, checks player membership, validates each submitted move with `chess.js`, and commits moves with the version-checked `chess_commit_move` database function.
 
-## Device support
+Chess profile and game records use the separate `chess_accounts`, `chess_games`, `chess_moves`, and `chess_matchmaking_queue` tables with row-level security. The browser uses only a publishable Supabase key; service-role credentials stay inside the Edge Function.
 
-The layout includes desktop, tablet, and narrow-phone breakpoints. Touch selection and drag movement are supported by the same board; the PWA manifest and service worker support installation and a cached application shell on compatible browsers. On iOS, use the browser's Add to Home Screen action when an automatic install prompt is not available.
+The Chess profile data and browser auth storage key are separate from Vexel's app data. The underlying Supabase Auth project is shared because the existing Supabase project is being reused.
 
-## Important online limitations
+## Fair-play and scope
 
-The repository did not contain a backend, database, authentication provider, or server credentials. The current online mode is therefore a peer-hosted casual room, not a server-authoritative competitive platform. The host browser is the authority for validating moves, which is not tamper-proof against a modified host client. It does not provide global matchmaking, persistent online accounts, server-authoritative clocks, ratings, leaderboards, spectator hosting, or cloud match history. The public PeerJS signaling service is an external dependency and direct WebRTC connectivity can be restricted by some networks. Do not use this implementation for ranked or prize-based play.
-
-No computer opponent is included. Post-game move review is available, but Stockfish evaluation and engine-generated move grades are not included; the interface does not fabricate analysis.
+There are no computer opponents. Online rooms and Quick Match are human-versus-human. The server validates online moves and clocks; clients cannot submit arbitrary FENs or results. The current project does not implement ranked rating changes, spectators, or Stockfish analysis. No engine-generated evaluations or grades are fabricated.
 
 ## Deployment
 
-The project is configured for the existing Vercel project with Vite output in `dist`. The intended production domain is `https://chess-original.vercel.app/`. Pushes to the connected production branch deploy to the existing Vercel project; feature branches can create preview deployments.
+The app is connected to the existing Vercel project and its production domain, `https://chess-original.vercel.app/`. Feature branches create preview deployments; the production branch is `main`.
