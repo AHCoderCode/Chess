@@ -374,19 +374,6 @@ export default function App() {
     finally { setOnlineBusy(false); }
   }
 
-  async function gameAction(action: string, extra: Record<string, unknown> = {}) {
-    if (!onlineGame) return;
-    setOnlineBusy(true);
-    try {
-      const response = await chessApi<{ game: OnlineGame }>({ action, game_id: onlineGame.id, ...extra });
-      syncOnlineRow(response.game, false);
-    } catch (error) {
-      setOnlineStatus(error instanceof Error ? error.message : 'Action failed.');
-    } finally {
-      setOnlineBusy(false);
-    }
-  }
-
   async function claimDraw() {
     if (isOnline) { await gameAction('game.claim_draw'); return; }
     if (canClaimDraw(game)) setResult({ winner: null, reason: game.isThreefoldRepetition() ? 'Draw claimed — threefold repetition' : 'Draw claimed — fifty-move rule' });
