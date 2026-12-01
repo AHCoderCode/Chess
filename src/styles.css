@@ -195,8 +195,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .dark-square .rank-label, .dark-square .file-label { color: rgba(245, 245, 226, .8); }
 .rank-rail { position: absolute; left: 0; top: 0; bottom: 16px; width: 18px; display: flex; flex-direction: column; justify-content: space-around; align-items: center; color: #849286; font: 8px var(--mono); }
 .file-rail { position: absolute; left: 23px; right: 2px; bottom: 0; display: flex; justify-content: space-around; color: #859386; font: 8px var(--mono); }
-.moving-piece { z-index: 9; position: absolute; left: calc(var(--from-x) * 12.5%); top: calc(var(--from-y) * 12.5%); width: 12.5%; height: 12.5%; display: grid; place-items: center; pointer-events: none; transform: translate(0,0); transition: transform 270ms cubic-bezier(.18,.82,.22,1); will-change: transform; }
-.moving-piece.travel { transform: translate(calc(var(--delta-x) * 100%), calc(var(--delta-y) * 100%)); }
+.moving-piece { z-index: 9; position: absolute; left: calc(var(--from-x) * 12.5%); top: calc(var(--from-y) * 12.5%); width: 12.5%; height: 12.5%; display: grid; place-items: center; pointer-events: none; transition: left 280ms cubic-bezier(.18,.82,.22,1), top 280ms cubic-bezier(.18,.82,.22,1); will-change: left, top; }
+.moving-piece.travel { left: calc(var(--to-x) * 12.5%); top: calc(var(--to-y) * 12.5%); }
 .moving-piece span { font: clamp(30px, 5vw, 62px)/1 'DejaVu Sans', 'Segoe UI Symbol', Georgia, serif; filter: drop-shadow(0 5px 4px rgba(0,0,0,.35)); }
 .promotion-overlay, .result-overlay { position: absolute; z-index: 15; inset: 0; display: grid; place-items: center; background: rgba(4, 10, 6, .7); backdrop-filter: blur(8px); }
 .promotion-dialog, .result-dialog { width: min(91%, 340px); padding: 23px; border: 1px solid rgba(209, 225, 184, .2); border-radius: 15px; background: #17231a; text-align: center; box-shadow: 0 20px 65px rgba(0,0,0,.5); }

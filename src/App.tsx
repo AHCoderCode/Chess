@@ -469,7 +469,7 @@ export default function App() {
             }))}
             {moving && (() => {
               const from = gridOf(moving.from, flipped); const to = gridOf(moving.to, flipped);
-              const style = { '--from-x': from.x, '--from-y': from.y, '--delta-x': to.x - from.x, '--delta-y': to.y - from.y } as CSSProperties;
+              const style = { '--from-x': from.x, '--from-y': from.y, '--to-x': to.x, '--to-y': to.y } as CSSProperties;
               return <div key={moving.token} className={'moving-piece ' + (moving.active ? 'travel' : '')} style={style}><span className={moving.piece.color === 'w' ? 'white-piece' : 'black-piece'}>{GLYPH[moving.piece.color][moving.piece.type]}</span></div>;
             })()}
             {promotion && <div className="promotion-overlay"><div className="promotion-dialog"><small>PROMOTION</small><h3>Choose your piece</h3><div>{(['q','r','b','n'] as const).map((piece) => <button key={piece} onClick={() => void playMove(promotion.from, promotion.to, piece)}><span>{GLYPH[promotion.color][piece]}</span><small>{PIECE_NAME[piece]}</small></button>)}</div><button className="text-link" onClick={() => setPromotion(null)}>Cancel</button></div></div>}
