@@ -59,6 +59,11 @@ export default function App() {
   const [selected, setSelected] = useState<Square | null>(null);
   const [promotion, setPromotion] = useState<Promotion | null>(null);
   const [flipped, setFlipped] = useState(false);
+  const [autoRotate, setAutoRotate] = useState(true);
+  const [showPassScreen, setShowPassScreen] = useState(true);
+  const [handoffPlayer, setHandoffPlayer] = useState('');
+  const [handoffVisible, setHandoffVisible] = useState(false);
+  const handoffTimer = useRef<number | null>(null);
   const [theme, setTheme] = useState<'obsidian' | 'ivory' | 'forest' | 'royal'>('obsidian');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [moving, setMoving] = useState<MovingPiece | null>(null);
@@ -155,7 +160,7 @@ export default function App() {
   }, [isOnline, screen, gameEnded, timed]);
 
   useEffect(() => {
-    if (screen !== 'game' || gameEnded || !timed) return;
+    if (screen !== 'game' || gameEnded || !timed || (mode === 'local' && handoffPlayer)) return;
     const tick = window.setInterval(() => {
       if (!isOnline) {
         setClocks((previous) => ({ ...previous, [active]: Math.max(0, previous[active] - 100) }));
@@ -168,17 +173,18 @@ export default function App() {
       }
     }, 100);
     return () => window.clearInterval(tick);
-  }, [screen, gameEnded, timed, active, isOnline, onlineGame, time]);
+  }, [screen, gameEnded, timed, active, isOnline, onlineGame, time, mode, handoffPlayer]);
 
   useEffect(() => {
-    if (isOnline || screen !== 'game' || gameEnded || !timed || clocks[active] > 0) return;
+    if (isOnline || screen !== 'game' || gameEnded || !timed || handoffPlayer || clocks[active] > 0) return;
     const opponent = active === 'w' ? 'Black' : 'White';
     setResult(game.isInsufficientMaterial() ? { winner: null, reason: 'Time expired — insufficient mating material' } : { winner: opponent, reason: (active === 'w' ? 'White' : 'Black') + ' ran out of time' });
-  }, [clocks, active, isOnline, screen, gameEnded, timed, game]);
+  }, [clocks, active, isOnline, screen, gameEnded, timed, game, handoffPlayer]);
 
   useEffect(() => () => {
     channelRef.current?.unsubscribe();
     if (animationTimer.current !== null) window.clearTimeout(animationTimer.current);
+    if (handoffTimer.current !== null) window.clearTimeout(handoffTimer.current);
   }, []);
 
   function animateMove(from: Square, to: Square, piece: Piece | undefined) {
@@ -232,6 +238,7 @@ export default function App() {
     channelRef.current = null;
     if (quickWaiting) { try { await chessApi({ action: 'matchmaking.cancel' }); } catch { /* Queue may already be removed. */ } }
     setQuickWaiting(false);
+    setHandoffPlayer(''); setHandoffVisible(false);
     setOnlineGame(null);
     setInviteLink('');
     setOnlineStatus('Offline');
@@ -310,6 +317,8 @@ export default function App() {
   async function startLocalGame() {
     await closeOnline(); setMode('local'); setResult(null); setClocks({ w: selectedTime.minutes * 60000, b: selectedTime.minutes * 60000 });
     setWhiteName(whiteName.trim() || 'White'); setBlackName(blackName.trim() || 'Black');
+    if (handoffTimer.current !== null) window.clearTimeout(handoffTimer.current);
+    setHandoffPlayer(''); setHandoffVisible(false);
     updateGame(new Chess()); setSelected(null); setPromotion(null); setFlipped(false); setScreen('game');
   }
 
@@ -337,11 +346,32 @@ export default function App() {
     updateGame(next); setSelected(null); setPromotion(null);
     if (selectedTime.increment) setClocks((old) => ({ ...old, [mover]: old[mover] + selectedTime.increment * 1000 }));
     const automatic = getAutomaticResult(next);
-    if (automatic) setResult(automatic);
+    if (automatic) {
+      setResult(automatic);
+      setHandoffPlayer(''); setHandoffVisible(false);
+      return;
+    }
+    if (showPassScreen) {
+      const nextPlayer = next.turn() === 'w' ? (whiteName.trim() || 'White') : (blackName.trim() || 'Black');
+      setHandoffPlayer(nextPlayer);
+      setHandoffVisible(false);
+      if (handoffTimer.current !== null) window.clearTimeout(handoffTimer.current);
+      handoffTimer.current = window.setTimeout(() => {
+        if (autoRotate) setFlipped(next.turn() === 'b');
+        setHandoffVisible(true);
+        handoffTimer.current = null;
+      }, 340);
+    } else if (autoRotate) {
+      if (handoffTimer.current !== null) window.clearTimeout(handoffTimer.current);
+      handoffTimer.current = window.setTimeout(() => {
+        setFlipped(next.turn() === 'b');
+        handoffTimer.current = null;
+      }, 320);
+    }
   }
 
   function clickSquare(square: Square) {
-    if (gameEnded || onlineBusy || promotion) return;
+    if (gameEnded || onlineBusy || promotion || handoffPlayer) return;
     if (isOnline && !isMyOnlineTurn) return;
     const piece = game.get(square);
     if (selected) {
@@ -356,12 +386,22 @@ export default function App() {
 
   function dropSquare(event: DragEvent<HTMLButtonElement>, square: Square) {
     event.preventDefault();
-    if (gameEnded || onlineBusy || (isOnline && !isMyOnlineTurn)) return;
+    if (gameEnded || onlineBusy || handoffPlayer || (isOnline && !isMyOnlineTurn)) return;
     const from = event.dataTransfer.getData('text/plain') as Square;
     if (!from || !/^[a-h][1-8]$/.test(from)) return;
     const choices = legalMovesFrom(game, from).filter((move) => move.to === square);
     if (choices.length > 1) setPromotion({ from, to: square, color: game.turn() });
     else if (choices.length === 1) void playMove(from, square);
+  }
+
+  function readyForNextTurn() {
+    setHandoffVisible(false);
+    setHandoffPlayer('');
+  }
+
+  function scrollToOnlineOptions() {
+    setScreen('home');
+    window.setTimeout(() => document.getElementById('online-mode')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
   }
 
   async function gameAction(action: string, extra: Record<string, unknown> = {}) {
@@ -410,7 +450,8 @@ export default function App() {
 
   function restartMatch() {
     if (isOnline) { void backHome(); return; }
-    setResult(null); setClocks({ w: selectedTime.minutes * 60000, b: selectedTime.minutes * 60000 }); setSelected(null); updateGame(new Chess());
+    setHandoffPlayer(''); setHandoffVisible(false);
+    setResult(null); setClocks({ w: selectedTime.minutes * 60000, b: selectedTime.minutes * 60000 }); setSelected(null); setFlipped(false); updateGame(new Chess());
   }
 
   const currentOutcome = result || (onlineGame ? outcomeOf(onlineGame) : null);
@@ -420,7 +461,7 @@ export default function App() {
       <div className="ambient ambient-a" /><div className="ambient ambient-b" />
       <header className="topbar">
         <button className="brand" onClick={() => void backHome()} aria-label="Chess home"><span className="brand-mark">♞</span><span><b>CHESS<span>®</span></b><small>THE HUMAN GAME</small></span></button>
-        <nav className="top-nav"><button className={screen === 'home' ? 'active' : ''} onClick={() => void backHome()}>Play</button><a href="https://github.com/AHCoderCode/Chess" target="_blank" rel="noreferrer">Source ↗</a></nav>
+        <nav className="top-nav"><button className={screen === 'home' ? 'active' : ''} onClick={() => void backHome()}>Home</button><button onClick={() => setScreen('setup')}>Pass &amp; Play</button><button onClick={scrollToOnlineOptions}>Online</button></nav>
         <div className="top-right"><span className="profile-chip"><i className={user ? 'online-dot' : ''} />{profile ? '@' + profile.username : 'Guest'}</span><button className="account-button" onClick={() => { setAuthMessage(''); setAuthOpen(true); }}><span>{profile ? profile.username.slice(0,1).toUpperCase() : '◎'}</span>{profile ? 'Account' : 'Sign in'}</button><button className="settings-button" onClick={() => setSettingsOpen((open) => !open)} aria-label="Settings">◈</button></div>
       </header>
 
@@ -433,21 +474,21 @@ export default function App() {
         </div>
         <div className="arena-heading"><div><span className="eyebrow">CHOOSE YOUR ARENA</span><h2>One game. <em>Two ways in.</em></h2></div><span>NO BOTS · NO DISTRACTIONS</span></div>
         <div className="mode-grid">
-          <article className="mode-card local-card"><div className="mode-card-top"><span>01 / PASS &amp; PLAY</span><b>♟</b></div><h3>Same device.<br /><em>Face to face.</em></h3><p>One board, two people, alternating turns. Offline-friendly and ready in seconds.</p><button className="primary-button" onClick={() => setScreen('setup')}>Configure local game <b>↗</b></button><span className="watermark">♔</span></article>
-          <article className="mode-card online-card"><div className="mode-card-top"><span>02 / ONLINE ARENA</span><b>⌁</b></div><h3>Across the miles.<br /><em>On the same board.</em></h3><p>Separate Chess profiles, private rooms, live online games and Quick Match.</p><div className="online-tools"><label>TIME CONTROL<select value={timeControl} onChange={(event) => setTimeControl(event.target.value as TimeControlId)}>{TIME_CONTROLS.filter((item) => item.id !== 'untimed').map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><button className="primary-button online-primary" disabled={onlineBusy} onClick={() => void createRoom()}>{onlineBusy ? 'Connecting…' : 'Create private room'} <b>↗</b></button><button className="secondary-button quick-match" disabled={onlineBusy} onClick={() => void quickMatch()}>⚡ Quick Match</button><div className="join-divider"><span /> OR JOIN A FRIEND <span /></div><div className="join-row"><input aria-label="Room code" placeholder="Six-character room code" maxLength={6} value={roomInput} onChange={(event) => setRoomInput(event.target.value.toUpperCase())} /><button onClick={() => void joinRoom()} disabled={onlineBusy}>Join</button></div>{onlineStatus !== 'Offline' && <small className="feedback">{onlineStatus}</small>}</div><span className="watermark online-watermark">♛</span></article>
+          <article className="mode-card local-card"><div className="mode-card-top"><span>01 / ONE-PHONE MODE</span><b>♟</b></div><span className="mode-kicker">PASS THE PHONE AFTER EACH MOVE</span><h3>Two players.<br /><em>One phone.</em></h3><p>Take turns on the same board. It can rotate for each player and hide the position during handoff.</p><button className="primary-button" onClick={() => setScreen('setup')}>Set up Pass &amp; Play <b>↗</b></button><span className="mode-footnote">NO ACCOUNT NEEDED · LOCAL GAME</span><span className="watermark">♔</span></article>
+          <article className="mode-card online-card" id="online-mode"><div className="mode-card-top"><span>02 / ONLINE MULTIPLAYER</span><b>⌁</b></div><span className="mode-kicker">PLAY A FRIEND OR FIND AN OPPONENT</span><h3>Meet at the board.<br /><em>From anywhere.</em></h3><p>Sign in with your Chess account, create a private room, or queue for a human opponent.</p><div className="online-tools"><label>TIME CONTROL<select value={timeControl} onChange={(event) => setTimeControl(event.target.value as TimeControlId)}>{TIME_CONTROLS.filter((item) => item.id !== 'untimed').map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><button className="primary-button online-primary" disabled={onlineBusy} onClick={() => void createRoom()}>{onlineBusy ? 'Connecting…' : 'Create private room'} <b>↗</b></button><button className="secondary-button quick-match" disabled={onlineBusy} onClick={() => void quickMatch()}>⚡ Quick Match</button><div className="join-divider"><span /> OR JOIN A FRIEND <span /></div><div className="join-row"><input aria-label="Room code" placeholder="Six-character room code" maxLength={6} value={roomInput} onChange={(event) => setRoomInput(event.target.value.toUpperCase())} /><button onClick={() => void joinRoom()} disabled={onlineBusy}>Join</button></div>{onlineStatus !== 'Offline' && <small className="feedback">{onlineStatus}</small>}</div><span className="watermark online-watermark">♛</span></article>
         </div>
         <div className="home-footer-panels"><div className="trust-panel"><span>✦</span><div><b>A fair game, by design.</b><p>Online moves are checked on the Chess server. Local play stays on your device.</p></div></div><div className="identity-panel"><span className="identity-avatar">{profile ? profile.username.slice(0,1).toUpperCase() : '♙'}</span><div><small>YOUR CHESS ID</small><b>{profile ? '@' + profile.username : 'Your own Chess account'}</b><p>{profile ? profile.rating + ' rating · ' + profile.games_played + ' games' : 'Create a Chess profile to play online.'}</p></div>{!profile && <button onClick={() => { setAuthMode('signup'); setAuthOpen(true); }}>Create account ↗</button>}</div></div>
         <footer className="site-footer"><span>CHESS / 2026</span><span>BUILT FOR TWO HUMAN PLAYERS</span><span>NO ENGINE OPPONENTS</span></footer>
       </section>}
 
-      {screen === 'setup' && <section className="setup-view"><button className="back-link" onClick={() => setScreen('home')}>← Back to arena</button><div className="setup-heading"><span className="eyebrow">LOCAL / PASS &amp; PLAY</span><h1>Set the <em>stage.</em></h1><p>Two people, one screen. Choose names and a clock.</p></div><div className="setup-panel"><div className="player-fields"><label>WHITE PLAYER<input value={whiteName} onChange={(event) => setWhiteName(event.target.value)} maxLength={24} /></label><b>VS</b><label>BLACK PLAYER<input value={blackName} onChange={(event) => setBlackName(event.target.value)} maxLength={24} /></label></div><div className="panel-rule" /><span className="field-kicker">SELECT TIME CONTROL</span><div className="time-grid">{TIME_CONTROLS.map((item) => <button key={item.id} className={timeControl === item.id ? 'chosen' : ''} onClick={() => setTimeControl(item.id)}><b>{item.id === 'untimed' ? '∞' : item.label}</b><small>{item.category}</small></button>)}</div><button className="primary-button setup-start" onClick={() => void startLocalGame()}>Start the match <b>↗</b></button></div></section>}
+      {screen === 'setup' && <section className="setup-view"><button className="back-link" onClick={() => setScreen('home')}>← Back to arena</button><div className="setup-heading"><span className="eyebrow">LOCAL / PASS &amp; PLAY · ONE PHONE</span><h1>One phone.<br /><em>Two players.</em></h1><p>Choose names, a clock and how the device changes hands after each move.</p></div><div className="setup-panel"><div className="player-fields"><label>WHITE PLAYER<input value={whiteName} onChange={(event) => setWhiteName(event.target.value)} maxLength={24} /></label><b>VS</b><label>BLACK PLAYER<input value={blackName} onChange={(event) => setBlackName(event.target.value)} maxLength={24} /></label></div><div className="panel-rule" /><span className="field-kicker">SELECT TIME CONTROL</span><div className="time-grid">{TIME_CONTROLS.map((item) => <button key={item.id} className={timeControl === item.id ? 'chosen' : ''} onClick={() => setTimeControl(item.id)}><b>{item.id === 'untimed' ? '∞' : item.label}</b><small>{item.category}</small></button>)}</div><div className="pass-options"><div className="pass-options-heading"><span>PASS &amp; PLAY OPTIONS</span><small>CHANGE THESE ANYTIME DURING A GAME</small></div><label className="pass-option"><span className="pass-option-icon">⇄</span><span><b>Rotate the board each turn</b><small>Put the player whose turn it is at the bottom.</small></span><input type="checkbox" checked={autoRotate} onChange={(event) => setAutoRotate(event.target.checked)} /></label><label className="pass-option"><span className="pass-option-icon">◉</span><span><b>Show a handoff screen</b><small>Cover the board until the next player taps “I’m ready”.</small></span><input type="checkbox" checked={showPassScreen} onChange={(event) => setShowPassScreen(event.target.checked)} /></label></div><button className="primary-button setup-start" onClick={() => void startLocalGame()}>Start Pass &amp; Play <b>↗</b></button></div></section>}
 
       {screen === 'game' && <section className="game-view">
         <div className="game-title-row"><div><span className="eyebrow">{isOnline ? 'ONLINE ARENA / LIVE MATCH' : 'LOCAL MATCH / TWO PLAYERS'}</span><h1>{isOnline ? 'Your move matters.' : 'The board is yours.'}</h1></div><div><span className={'connection-tag ' + (isOnline ? 'connected' : '')}><i />{isOnline ? onlineStatus.toUpperCase() : 'ON THIS DEVICE'}</span><button className="secondary-button" onClick={() => void backHome()}>← Arena</button></div></div>
         {isOnline && onlineGame && <div className="room-banner"><div><small>PRIVATE ROOM</small><b>{onlineGame.room_code}</b><span>{onlineGame.status === 'waiting' ? 'Share the invite with one friend' : 'Moves sync live between both players'}</span></div><button className="secondary-button" onClick={() => void copyInvite()}>Copy invite link ↗</button></div>}
         {isOnline && onlineGame?.status === 'waiting' && <div className="waiting-banner"><i /> Waiting for your opponent to join…</div>}
         {isOnline && onlineGame?.status === 'active' && <div className="server-banner"><i /> Server-validated moves · Live position sync · No computer opponents</div>}
-        <div className="game-layout"><div className="board-column">
+        <div className="game-layout"><div className="board-column" id="board-panel">
           <div className="player-strip"><div className="player-piece dark-avatar">♚</div><div className="player-meta"><b>{blackLabel}</b><small>{isOnline ? (onlineGame?.black_user === user?.id ? 'YOU · BLACK' : 'BLACK') : 'BLACK PIECES'}</small></div><div className={'clock ' + (active === 'b' && !gameEnded ? 'clock-active' : '')}>{timed ? formatClock(time.b) : '— : —'}</div></div>
           <div className="board-wrap"><div className="rank-rail">{boardRanks.map((rank) => <span key={rank}>{rank}</span>)}</div><div className="chessboard">
             {boardRanks.map((rank, row) => boardFiles.map((file, col) => {
@@ -472,16 +513,17 @@ export default function App() {
               const style = { '--from-x': from.x, '--from-y': from.y, '--to-x': to.x, '--to-y': to.y } as CSSProperties;
               return <div key={moving.token} className={'moving-piece ' + (moving.active ? 'travel' : '')} style={style}><span className={moving.piece.color === 'w' ? 'white-piece' : 'black-piece'}>{GLYPH[moving.piece.color][moving.piece.type]}</span></div>;
             })()}
+            {handoffVisible && handoffPlayer && !gameEnded && <div className="handoff-overlay"><div className="handoff-card"><span className="handoff-icon">⇄</span><small>PASS &amp; PLAY · DEVICE HANDOFF</small><h2>Pass the phone to<br /><em>{handoffPlayer}</em></h2><p>The board is ready for the next player. Hand over the phone, then tap below to reveal the game.</p><button className="primary-button" onClick={readyForNextTurn}>I’m ready — show the board <b>↗</b></button><span className="handoff-confidential">KEEP THE POSITION HIDDEN UNTIL THE NEXT PLAYER IS READY</span></div></div>}
             {promotion && <div className="promotion-overlay"><div className="promotion-dialog"><small>PROMOTION</small><h3>Choose your piece</h3><div>{(['q','r','b','n'] as const).map((piece) => <button key={piece} onClick={() => void playMove(promotion.from, promotion.to, piece)}><span>{GLYPH[promotion.color][piece]}</span><small>{PIECE_NAME[piece]}</small></button>)}</div><button className="text-link" onClick={() => setPromotion(null)}>Cancel</button></div></div>}
             {gameEnded && <div className="result-overlay"><div className="result-dialog"><span className="result-crown">♛</span><small>MATCH COMPLETE</small><h2>{currentOutcome?.winner ? currentOutcome.winner + ' wins' : 'Draw game'}</h2><p>{currentOutcome?.reason || 'Game completed'}</p><div><button className="primary-button" onClick={exportPgn}>Export PGN</button><button className="secondary-button" onClick={restartMatch}>{isOnline ? 'Return to arena' : 'Rematch'}</button></div><button className="text-link" onClick={() => void backHome()}>Return to arena</button></div></div>}
           </div><div className="file-rail">{boardFiles.map((file) => <span key={file}>{file}</span>)}</div></div>
           <div className="player-strip"><div className="player-piece light-avatar">♔</div><div className="player-meta"><b>{whiteLabel}</b><small>{isOnline ? (onlineGame?.white_user === user?.id ? 'YOU · WHITE' : 'WHITE') : 'WHITE PIECES'}</small></div><div className={'clock ' + (active === 'w' && !gameEnded ? 'clock-active' : '')}>{timed ? formatClock(time.w) : '— : —'}</div></div>
-          <div className="board-toolbar"><span><i className={active === 'w' ? 'turn-white' : 'turn-black'} />{gameEnded ? 'MATCH FINISHED' : active === 'w' ? 'WHITE TO MOVE' : 'BLACK TO MOVE'}</span><div><button onClick={() => setFlipped((value) => !value)}>⇅ Flip board</button><button onClick={() => setSettingsOpen((value) => !value)}>◈ Board style</button></div></div>
+          <div className="board-toolbar"><span><i className={active === 'w' ? 'turn-white' : 'turn-black'} />{gameEnded ? 'MATCH FINISHED' : active === 'w' ? 'WHITE TO MOVE' : 'BLACK TO MOVE'}</span><div><button onClick={() => setFlipped((value) => !value)}>⇅ Flip</button>{!isOnline && <button className={autoRotate ? 'toolbar-enabled' : ''} onClick={() => setAutoRotate((value) => !value)}>↻ Auto {autoRotate ? 'on' : 'off'}</button>}{!isOnline && <button className={showPassScreen ? 'toolbar-enabled' : ''} onClick={() => setShowPassScreen((value) => !value)}>◉ Handoff {showPassScreen ? 'on' : 'off'}</button>}<button onClick={() => setSettingsOpen((value) => !value)}>◈ Style</button></div></div>
         </div>
-        <aside className="game-sidebar"><section className="sidebar-panel"><div className="sidebar-heading"><div><small>THE GAME</small><h3>Move history</h3></div><span>{history.length} PLY</span></div><div className="move-list">{moveRows.length ? moveRows.map((row) => <div className="move-row" key={row.n}><span>{row.n}.</span><b>{row.w}</b><b>{row.b || '·'}</b></div>) : <div className="empty-moves"><span>♘</span><b>Awaiting the opening move</b><small>Select a piece to see legal moves.</small></div>}</div><div className="captured-row"><div><small>WHITE CAPTURED</small><span>{captured.filter((item) => item.color === 'b').map((item, i) => <b key={i}>{GLYPH.b[item.type as PieceSymbol]}</b>)}</span></div><div><small>BLACK CAPTURED</small><span>{captured.filter((item) => item.color === 'w').map((item, i) => <b key={i}>{GLYPH.w[item.type as PieceSymbol]}</b>)}</span></div></div></section>
-          <section className="sidebar-panel"><div className="sidebar-heading"><div><small>MATCH CONTROL</small><h3>Actions</h3></div><span>● LIVE</span></div>{opponentOfferedDraw && <div className="draw-incoming"><b>Opponent offered a draw</b><div><button onClick={() => void gameAction('game.draw_response', { accept: true })} disabled={onlineBusy}>Accept</button><button onClick={() => void gameAction('game.draw_response', { accept: false })} disabled={onlineBusy}>Decline</button></div></div>}<div className="action-grid"><button onClick={() => void offerDraw()} disabled={gameEnded || onlineBusy || (isOnline && onlineGame?.draw_offered_by === user?.id)}>♧ <span>Offer draw</span></button><button onClick={() => void resign()} disabled={gameEnded || onlineBusy}>⚑ <span>Resign</span></button>{canClaimDraw(game) && <button onClick={() => void claimDraw()} disabled={gameEnded || onlineBusy}>½ <span>Claim draw</span></button>}<button onClick={exportPgn}>⇩ <span>Export PGN</span></button><button onClick={() => setFlipped((value) => !value)}>⇄ <span>Flip board</span></button></div><p className="security-note">{isOnline ? 'Moves, turns and clocks are checked by the Chess server.' : 'Pass the device after each move. Your local game stays here.'}</p></section>
+        <aside className="game-sidebar"><section className="sidebar-panel" id="move-history"><div className="sidebar-heading"><div><small>THE GAME</small><h3>Move history</h3></div><span>{history.length} PLY</span></div><div className="move-list">{moveRows.length ? moveRows.map((row) => <div className="move-row" key={row.n}><span>{row.n}.</span><b>{row.w}</b><b>{row.b || '·'}</b></div>) : <div className="empty-moves"><span>♘</span><b>Awaiting the opening move</b><small>Select a piece to see legal moves.</small></div>}</div><div className="captured-row"><div><small>WHITE CAPTURED</small><span>{captured.filter((item) => item.color === 'b').map((item, i) => <b key={i}>{GLYPH.b[item.type as PieceSymbol]}</b>)}</span></div><div><small>BLACK CAPTURED</small><span>{captured.filter((item) => item.color === 'w').map((item, i) => <b key={i}>{GLYPH.w[item.type as PieceSymbol]}</b>)}</span></div></div></section>
+          <section className="sidebar-panel" id="match-actions"><div className="sidebar-heading"><div><small>MATCH CONTROL</small><h3>Actions</h3></div><span>● LIVE</span></div>{opponentOfferedDraw && <div className="draw-incoming"><b>Opponent offered a draw</b><div><button onClick={() => void gameAction('game.draw_response', { accept: true })} disabled={onlineBusy}>Accept</button><button onClick={() => void gameAction('game.draw_response', { accept: false })} disabled={onlineBusy}>Decline</button></div></div>}<div className="action-grid"><button onClick={() => void offerDraw()} disabled={gameEnded || onlineBusy || (isOnline && onlineGame?.draw_offered_by === user?.id)}>♧ <span>Offer draw</span></button><button onClick={() => void resign()} disabled={gameEnded || onlineBusy}>⚑ <span>Resign</span></button>{canClaimDraw(game) && <button onClick={() => void claimDraw()} disabled={gameEnded || onlineBusy}>½ <span>Claim draw</span></button>}<button onClick={exportPgn}>⇩ <span>Export PGN</span></button><button onClick={() => setFlipped((value) => !value)}>⇄ <span>Flip board</span></button></div><p className="security-note">{isOnline ? 'Moves, turns and clocks are checked by the Chess server.' : 'Pass the device after each move. Your local game stays here.'}</p></section>
           {isOnline && <section className="sidebar-panel room-status"><small>ONLINE SESSION</small><b>{onlineStatus}</b><span>Room {onlineGame?.room_code || '—'}</span><button className="text-link" onClick={() => void copyInvite()}>Copy invite link ↗</button></section>}
-        </aside></div>
+        </aside></div><nav className="mobile-game-nav" aria-label="Game shortcuts"><button onClick={() => document.getElementById('board-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><span>♟</span>Board</button><button onClick={() => document.getElementById('move-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><span>☷</span>Moves</button><button onClick={() => document.getElementById('match-actions')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><span>⚑</span>Actions</button></nav>
       </section>}
 
       {authOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthOpen(false); }}><section className="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title"><button className="modal-x" onClick={() => setAuthOpen(false)}>×</button><span className="auth-knight">♞</span><small>YOUR CHESS IDENTITY</small><h2 id="auth-title">{needsUsername ? 'Create your Chess ID.' : authMode === 'signup' ? 'Join the arena.' : 'Welcome back.'}</h2><p>Chess usernames and game records use separate Chess tables and a separate sign-in session in this browser.</p>

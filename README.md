@@ -6,10 +6,10 @@ A polished human-versus-human chess application. Play pass-and-play on one devic
 
 - Full chess rules and legal move generation powered by `chess.js`, including castling, en passant, promotion, check/checkmate, stalemate, draw rules and PGN.
 - Smooth board-piece movement animations for local and remotely synchronized moves.
-- Same-device two-player mode with player names, configurable clocks, increments, turn switching, draw claims, resignation and PGN export.
+- Same-device two-player Pass & Play mode with player names, configurable clocks and increments, optional automatic board rotation after each turn, a private handoff screen, draw claims, resignation and PGN export.
 - Online Chess profiles, email/password sign-in, private room codes, invite links, Quick Match, realtime board updates and server-authoritative move validation.
 - Server-side online clock enforcement, move persistence, duplicate/stale version protection, draw offers and resignation.
-- Responsive desktop/mobile layout, board themes, PWA shell and offline-capable local play.
+- Responsive desktop/mobile layout with persistent Board / Moves / Actions shortcuts, clearer play-mode navigation, board themes, PWA shell and offline-capable local play.
 
 ## Run locally
 
